@@ -125,9 +125,11 @@ func (s *Store) ProcessNotifications() error {
 	return deliveryErrors
 }
 func init() {
+	// Pending deletion locks the app immediately. A driver can still start a
+	// trip the passenger can no longer cancel, so every live hail status blocks.
 	RegisterDeletionBlocker("active_rides", func(s *Store, id string) ([]string, error) {
 		var n int64
-		if err := s.db.Model(&models.Ride{}).Where("(passenger_id = ? OR driver_id = ?) AND status IN ?", id, id, []string{"assigned", "in_progress"}).Count(&n).Error; err != nil {
+		if err := s.db.Model(&models.Ride{}).Where("(passenger_id = ? OR driver_id = ?) AND status IN ?", id, id, rideActiveStatuses).Count(&n).Error; err != nil {
 			return nil, err
 		}
 		if n > 0 {
