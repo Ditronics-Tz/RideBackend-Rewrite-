@@ -215,6 +215,67 @@ func TestDeletionAnonymizesPersonalColumnsAndIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestDeletionBlockedForEveryLiveHail(t *testing.T) {
+	s, _, err := testutil.SetupTestStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"searching", "offered", "assigned", "driver_arrived", "in_progress"} {
+		t.Run(status, func(t *testing.T) {
+			passenger, err := s.CreateUser("Passenger "+status, status+"-p@example.test", "", models.RolePassenger)
+			if err != nil {
+				t.Fatal(err)
+			}
+			driver, err := s.CreateUser("Driver "+status, status+"-d@example.test", "", models.RoleDriver)
+			if err != nil {
+				t.Fatal(err)
+			}
+			driverID := driver.ID
+			if status == "searching" {
+				driverID = models.UnassignedRideDriverID
+			}
+			if err := s.DB().Create(&models.Ride{ID: uuid.NewString(), PassengerID: passenger.ID, DriverID: driverID, Status: status, Pickup: "Pickup", Dropoff: "Dropoff"}).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, user := range []*models.User{passenger, driver} {
+				if status == "searching" && user == driver {
+					continue
+				}
+				req, reasons, err := s.RequestDeletion(user.ID, "user", "", 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if req.Status != "blocked" || len(reasons) != 1 || reasons[0] != "ongoing ride" {
+					t.Fatalf("deletion was not blocked: status=%s reasons=%v", req.Status, reasons)
+				}
+				got, _ := s.GetUserByID(user.ID)
+				if got.Status != "active" || !got.IsActive {
+					t.Fatalf("live ride deactivated %s: status=%s active=%v", user.Role, got.Status, got.IsActive)
+				}
+			}
+		})
+	}
+
+	passenger, err := s.CreateUser("Done", "done-p@example.test", "", models.RolePassenger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver, err := s.CreateUser("Done Driver", "done-d@example.test", "", models.RoleDriver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB().Create(&models.Ride{ID: uuid.NewString(), PassengerID: passenger.ID, DriverID: driver.ID, Status: "completed", Pickup: "Pickup", Dropoff: "Dropoff"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	req, reasons, err := s.RequestDeletion(passenger.ID, "user", "", 14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Status != "pending" || len(reasons) != 0 {
+		t.Fatalf("completed ride blocked deletion: status=%s reasons=%v", req.Status, reasons)
+	}
+}
+
 func TestDeletionGraceCancelAndExportRateLimit(t *testing.T) {
 	s, _, err := testutil.SetupTestStore()
 	if err != nil {
