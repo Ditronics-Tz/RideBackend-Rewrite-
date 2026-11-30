@@ -102,6 +102,12 @@ func TestSafetyLifecycleAndPrivacy(t *testing.T) {
 	if again.ResolvedAt != nil || !again.UserReportedSafe {
 		t.Fatal("older alarm auto closed")
 	}
+	if err := s.DB().Model(&models.DriverProfile{}).Where("user_id = ?", b.ID).Update("plate_number", "T123ABC").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordRideLocation(b.ID, ride.ID, -6.81, 39.25, 10); err != nil {
+		t.Fatal(err)
+	}
 	token, err := s.ShareRide(ride.ID, a.ID, "http://localhost", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -110,6 +116,27 @@ func TestSafetyLifecycleAndPrivacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if out["plate"] != "T123ABC" || out["last_driver_location"] == nil {
+		t.Fatalf("active share missing trip details: %v", out)
+	}
+	if err := s.DB().Model(&ride).Update("status", "cancelled_by_passenger").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PublicShare(token); err == nil {
+		t.Fatal("cancelled ride share stayed public")
+	}
+	completedAt := now
+	if err := s.DB().Model(&ride).Updates(map[string]any{"status": "completed", "completed_at": completedAt}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PublicShare(token); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(31 * time.Minute)
+	if _, err := s.PublicShare(token); err == nil {
+		t.Fatal("completed ride share stayed public after 30 minutes")
+	}
+	now = now.Add(-31 * time.Minute)
 	raw, err := json.Marshal(out)
 	if err != nil {
 		t.Fatal(err)
