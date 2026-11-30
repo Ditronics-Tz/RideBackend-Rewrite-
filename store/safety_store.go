@@ -123,7 +123,10 @@ func (s *Store) PublicShare(token string) (map[string]any, error) {
 		}
 		return nil, err
 	}
-	if r.Status == "cancelled" || r.Status == "completed" {
+	// Hail cancellations are stored as cancelled_by_*, never the bare "cancelled" status.
+	// A nil completion time closes the share immediately, which covers every cancellation.
+	// A completed ride stays visible for 30 minutes.
+	if r.Status == "cancelled" || r.Status == "cancelled_by_passenger" || r.Status == "cancelled_by_driver" || r.Status == "cancelled_by_admin" || r.Status == "completed" {
 		if r.CompletedAt == nil || !s.now().Before(r.CompletedAt.Add(30*time.Minute)) {
 			return nil, missing
 		}
