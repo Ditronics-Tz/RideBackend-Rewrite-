@@ -1,5 +1,7 @@
 # Dual ride modes: rollout and recovery
 
+Request shapes, role checks, and error codes for shared trips are in [shared-trips.md](shared-trips.md). This page is the release and recovery sequence.
+
 The application implementation is local; production deployment and physical-device acceptance are separate. Apply additive migrations through **16** before starting this backend. Do not rewrite migrations 1–15 or drop populated transport/ledger tables during rollback.
 
 ## Configuration and compatibility

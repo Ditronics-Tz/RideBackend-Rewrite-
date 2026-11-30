@@ -356,6 +356,24 @@ Create request:
 
 Schedule time must be 5 minutes to 30 days in the future. Status indicates persisted scheduling/dispatch outcome; `dispatched` can contain `ride_id`; `failed` can contain `failure_code` such as `no_driver_found`. A scheduled dispatch is not a driver guarantee.
 
+### 5.6 Shared trips
+
+Shared trips are driver-published seats, not hailed rides. Passenger calls use the same bearer token. Full driver, staff, and error tables are in [docs/transport/shared-trips.md](docs/transport/shared-trips.md).
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/shared-trips?scope=nearby&lat=&lng=&radius_km=10` | Waiting trips near the pickup. `radius_km` is at most 50. Response is `{"trips":[...]}` with no total |
+| GET | `/shared-trips?scope=mine` | Trips where this passenger has a seat row |
+| GET | `/shared-trips/{id}` | Trip view. After it leaves `waiting`, only a passenger with a seat can read it |
+| POST | `/shared-trips/{id}/reserve` | Hold one seat for five minutes. Requires `Idempotency-Key`. Returns `pin` on `my_seat` while the hold lasts |
+| POST | `/shared-trips/{id}/release` | Drop this passenger's held or confirmed seat while the trip is `waiting` |
+| GET | `/transport/watch?after=0&lat=&lng=` | Long poll, at most 1.5 seconds. Keep `cursor`. Refetch the trip when `events` is non-empty. Discard the cursor when `reset` is true |
+| GET | `/shared-trips/{id}/driver-location` | Fresh driver point for a held or confirmed seat. `204` means no current point |
+| POST | `/shared-trips/{id}/rating` | After `completed`: `{"score":5,"comment":"..."}`. Repeating the same rating returns it; a different score returns `409` |
+| POST | `/shared-trips/{id}/sos` | During `waiting` or `in_progress` with an active seat |
+
+Do not send a fare, driver id, or pickup code of your own making. Show the trip `price` as the cash seat price. The `pin` is for the passenger to give the driver in person; it is not on the nearby list or on another user's view. A live shared seat blocks `POST /rides` with `409` and `Finish the shared ride first`. Booking closes when fewer than five minutes remain before `deadline`, even if `seats` is still greater than zero. Nearby discovery is empty while staff have turned sharing off.
+
 ## 6. Payments
 
 The current ride payment method is **cash only**. The quote returns `payment_method: "cash"`. Do not expose card, wallet, mobile money, or other online payment options as available backend methods. Do not request provider credentials from a passenger. Local payment-provider integration is a separate backend change; until it is delivered, the passenger settles the ride fare in cash according to the in-app guidance.
