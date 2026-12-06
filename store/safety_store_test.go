@@ -11,6 +11,41 @@ import (
 	"time"
 )
 
+func TestArrivedHailAllowsSOSAndShare(t *testing.T) {
+	s, _, err := testutil.SetupTestStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	passenger, err := s.CreateUser("Passenger", uuid.NewString()+"@test.invalid", "", models.RolePassenger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver, err := s.CreateUser("Driver Name", uuid.NewString()+"@test.invalid", "", models.RoleDriver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ride := models.Ride{ID: uuid.NewString(), PassengerID: passenger.ID, DriverID: driver.ID, Status: "searching", Fare: 5000}
+	if err := s.DB().Create(&ride).Error; err != nil {
+		t.Fatal(err)
+	}
+	location := store.SOSInput{Lat: -6.8, Lng: 39.2, Accuracy: 5}
+	if _, err := s.TriggerSOS(passenger.ID, ride.ID, "http://localhost", location); err == nil {
+		t.Fatal("searching hail accepted SOS")
+	}
+	if _, err := s.ShareRide(ride.ID, passenger.ID, "http://localhost", nil); err == nil {
+		t.Fatal("searching hail accepted a trip share")
+	}
+	if err := s.DB().Model(&ride).Update("status", "driver_arrived").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TriggerSOS(passenger.ID, ride.ID, "http://localhost", location); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ShareRide(ride.ID, passenger.ID, "http://localhost", nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSafetyLifecycleAndPrivacy(t *testing.T) {
 	s, cfg, err := testutil.SetupTestStore()
 	if err != nil {

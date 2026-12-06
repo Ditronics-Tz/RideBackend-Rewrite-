@@ -68,6 +68,10 @@ func (s *Store) createShare(ride, user string) (string, error) {
 	err := s.db.Create(&models.ShareToken{ID: newID(), RideID: ride, CreatedBy: user, TokenHash: tokenHash(token), ExpiresAt: s.now().Add(12 * time.Hour), CreatedAt: s.now()}).Error
 	return token, err
 }
+func liveHail(status string) bool {
+	return status == "assigned" || status == "driver_arrived" || status == "in_progress"
+}
+
 func (s *Store) ShareRide(ride, user, baseURL string, contacts []string) (string, error) {
 	var token string
 	err := s.Transaction(func(tx *Store) error {
@@ -75,7 +79,7 @@ func (s *Store) ShareRide(ride, user, baseURL string, contacts []string) (string
 		if err != nil {
 			return err
 		}
-		if r.Status != "assigned" && r.Status != "in_progress" {
+		if !liveHail(r.Status) {
 			return OpError(409, "only active rides can be shared")
 		}
 		token, err = tx.createShare(ride, user)
@@ -165,8 +169,8 @@ func (s *Store) TriggerSOS(user, ride, baseURL string, in SOSInput) (*models.SOS
 		if err != nil {
 			return err
 		}
-		if r.Status != "assigned" && r.Status != "in_progress" {
-			return OpError(409, "SOS requires an assigned or in-progress ride")
+		if !liveHail(r.Status) {
+			return OpError(409, "SOS requires an active ride")
 		}
 		role := "passenger"
 		if r.DriverID == user {

@@ -73,6 +73,48 @@ func TestReportsBlocksAndAutoFlag(t *testing.T) {
 		t.Fatal("auto suspended")
 	}
 }
+func TestCancelledAndArrivedHailsCanBeReported(t *testing.T) {
+	for _, status := range []string{"cancelled_by_passenger", "cancelled_by_driver", "cancelled_by_admin", "driver_arrived", "searching"} {
+		t.Run(status, func(t *testing.T) {
+			s, _, err := testutil.SetupTestStore()
+			if err != nil {
+				t.Fatal(err)
+			}
+			passenger, err := s.CreateUser("Passenger", uuid.NewString()+"@test.invalid", "", models.RolePassenger)
+			if err != nil {
+				t.Fatal(err)
+			}
+			driver, err := s.CreateUser("Driver", uuid.NewString()+"@test.invalid", "", models.RoleDriver)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ride := models.Ride{ID: uuid.NewString(), PassengerID: passenger.ID, DriverID: driver.ID, Status: status, Fare: 5000}
+			if err := s.DB().Create(&ride).Error; err != nil {
+				t.Fatal(err)
+			}
+			reporter, reported := passenger, driver
+			if status == "cancelled_by_driver" {
+				reporter, reported = driver, passenger
+			}
+			err = s.BlockUser(reporter.ID, reported.ID)
+			report := models.Report{ReportedID: reported.ID, RideID: ride.ID, Category: "no_show", Description: "Pickup did not happen"}
+			reportErr := s.SubmitReport(reporter.ID, &report, 3, 30)
+			if status == "searching" {
+				if err == nil || reportErr == nil {
+					t.Fatal("an unanswered hail allowed a block or report")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if reportErr != nil {
+				t.Fatal(reportErr)
+			}
+		})
+	}
+}
+
 func TestReportPermissionsAndLimits(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
