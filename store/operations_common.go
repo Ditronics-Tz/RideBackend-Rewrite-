@@ -78,11 +78,18 @@ func (s *Store) RideForUser(id, user string) (*models.Ride, error) {
 	}
 	return &r, nil
 }
+
+// sharedRideStatuses are hails where the two accounts actually met or were
+// matched. Arrival and the cancelled_by_* terminals are included because those
+// are the states a no-show, harassment, or block is filed from. Searching and
+// unanswered offers are not a shared ride. "cancelled" remains for older rows.
+var sharedRideStatuses = []string{"assigned", "driver_arrived", "in_progress", "completed", "cancelled", "cancelled_by_passenger", "cancelled_by_driver", "cancelled_by_admin"}
+
 func (s *Store) sharedRide(a, b, ride string) error {
 	if a == b {
 		return FieldError("user_id", "you cannot report or block yourself")
 	}
-	q := s.db.Model(&models.Ride{}).Where("((passenger_id = ? AND driver_id = ?) OR (passenger_id = ? AND driver_id = ?)) AND status IN ?", a, b, b, a, []string{"assigned", "in_progress", "completed", "cancelled"})
+	q := s.db.Model(&models.Ride{}).Where("((passenger_id = ? AND driver_id = ?) OR (passenger_id = ? AND driver_id = ?)) AND status IN ?", a, b, b, a, sharedRideStatuses)
 	if ride != "" {
 		q = q.Where("id = ?", ride)
 	}
