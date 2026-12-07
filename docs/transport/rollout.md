@@ -4,7 +4,7 @@ The application implementation is local; production deployment and physical-devi
 
 ## Configuration and compatibility
 
-An administrator must choose the shared fee (TZS 500–1,000 inclusive), hail percentage (integer 0–100), and whether to accept new shared bookings. No production shared fee is selected automatically. The fixture server's TZS 700 and 12% are test values only. Settings updates use optimistic version checks and retain staff audit history. Existing hail clients keep their routes; request-time fee snapshots protect already established trips.
+An administrator must choose the shared fee (TZS 500–1,000 inclusive), hail percentage (integer 0–100), and whether to accept new shared bookings. No production shared fee is selected automatically. The fixture server's TZS 700 and 12% are test values only. Settings updates use optimistic version checks and retain staff audit history. Existing hail clients keep their routes; request-time fee snapshots protect already established trips. Hail status transitions and the safety checks that read those statuses are in [hail-lifecycle.md](hail-lifecycle.md).
 
 Drivers declare passenger capacity, excluding the driver, in vehicle setup. The operational input bound is 1–100 seats; bajaji/car variants are eligible and legacy boda is retained for hailing. Unknown capacity blocks publishing. Material capacity or vehicle changes require document review and cannot change an active commitment.
 
