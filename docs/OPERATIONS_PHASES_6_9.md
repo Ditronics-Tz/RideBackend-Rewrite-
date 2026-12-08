@@ -25,7 +25,7 @@ Blocks and reports require an authoritative shared ride. Reports are limited to 
 | Incident assign/note/resolve | Operational actions | Operational actions |
 | `GET /share/:token` | Public, rate-limited, uniform 404 | Public, rate-limited, uniform 404 |
 
-Staff detail reads audit access to precise location/contact panels. The SOS stream sends only event type and opaque alert ID; clients fetch staff-authorized detail separately. It checks staff status every 15 seconds and ends at the staff access-token expiry. The dashboard reconnects and polls when SSE is unavailable. Share responses expose only driver first name, vehicle/plate, pickup/dropoff text, ride status and location age. SOS location pings are removed after `SOS_LOCATION_RETENTION_DAYS`; old resolved alert coordinates are cleared. False-alarm thresholds create flags but never punishment.
+Staff detail reads audit access to precise location/contact panels. The SOS stream sends only event type and opaque alert ID; clients fetch staff-authorized detail separately. It checks staff status every 15 seconds and ends at the staff access-token expiry. The dashboard reconnects and polls when SSE is unavailable. Share responses expose only driver first name, vehicle/plate, pickup/dropoff text, ride status and location age. SOS location pings are removed after `SOS_LOCATION_RETENTION_DAYS`; old resolved alert coordinates are cleared. False-alarm thresholds create flags but never punishment. Hail SOS and trip share accept only ride statuses `assigned` and `in_progress`. `driver_arrived` returns 409. Stored cancellation statuses are `cancelled_by_passenger`, `cancelled_by_driver`, and `cancelled_by_admin`, not `cancelled`. Public share hides a ride only for the literal status `cancelled` or `completed`. See [transport/hail-lifecycle.md](transport/hail-lifecycle.md).
 
 ## Phase 8: payments and finance
 
@@ -75,7 +75,7 @@ Financial retention is provisional. **A lawyer must confirm retention periods** 
 ## Operator runbook
 
 1. Set gateway and encryption secrets in the deployment secret manager; use mock only for development. Keep exports and incident uploads on private storage.
-2. Apply migrations by starting the API. If jobs run out-of-process, schedule `go run ./cmd/process-safety`, `go run ./cmd/process-payments`, `go run ./cmd/process-fraud` and `go run ./cmd/process-data-requests` at their documented cadence. The application ticker runs safety/payment/fraud every ten seconds when enabled; data-request processing uses its own five-minute ticker.
+2. Apply migrations with `go run ./cmd/migrate up` before starting the API. Startup refuses an unapplied schema and does not migrate. If jobs run out-of-process, schedule `go run ./cmd/process-safety`, `go run ./cmd/process-payments`, `go run ./cmd/process-fraud` and `go run ./cmd/process-data-requests` at their documented cadence. The application ticker runs safety/payment/fraud every ten seconds when enabled; data-request processing uses its own five-minute ticker.
 3. For a safety alert, acknowledge it to claim it, call the parties/contacts using the audited reveal flow, record each call/note, and resolve only with an outcome and note. Escalations are retried safely; check outbox delivery status when a provider fails.
 4. For a reconciliation exception, compare provider reference/amount/status with the immutable ledger before resolving. Never repair balances by editing a ledger row; use an admin wallet adjustment with a reason and audit entry.
 5. For a fraud flag, review only staff-visible evidence, add a note, and resolve by role/severity. Admins release holds only after checking the provider and wallet state. A dismiss releases automatic holds and suppresses matching detections for 30 days.
@@ -86,7 +86,7 @@ Financial retention is provisional. **A lawyer must confirm retention periods** 
 - **Phase 6:** add block/report actions on trip and history screens, send the ride UUID, handle 409 duplicates and 429 `Retry-After`, and add a blocked-users settings screen.
 - **Phase 7:** add hold-to-confirm and silent SOS, send authenticated location pings while SOS is open, manage emergency contacts, share-trip links, and submit incident reports with private attachments.
 - **Phase 8:** show cash as the current ride payment method, retain ledger and earnings views, and handle cash-limit errors (`CASH_LIMIT_REACHED`). Add provider-backed methods and wallet top-ups only after local-provider contracts and integration are ready. Never report a payment as successful before server confirmation.
-- **Phase 9:** send a stable installation `X-Device-ID` on every authenticated request and `X-Device-Platform`; driver apps send location points during assigned/in-progress rides. Do not send a client-calculated route or use fraud findings to block a user locally.
+- **Phase 9:** send a stable installation `X-Device-ID` on every authenticated request and `X-Device-Platform`; driver apps send `POST /rides/{id}/location` only while that driver is on an `in_progress` hail. Do not send a client-calculated route or use fraud findings to block a user locally.
 
 ## Reused modules and assumptions
 

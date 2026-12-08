@@ -318,7 +318,7 @@ Success: HTTP 201, ride object:
 }
 ```
 
-The `driver` is `null` until assigned; final fare and lifecycle timestamps may be absent until applicable. Current ride statuses include `searching`, `offered`, `assigned`, `driver_arrived`, `in_progress`, `completed`, `cancelled_by_passenger`, `cancelled_by_driver`, `cancelled_by_admin`, `expired`, and `no_driver_found`. Render unknown future statuses safely.
+The `driver` is `null` until assigned; final fare and lifecycle timestamps may be absent until applicable. Current ride statuses include `searching`, `offered`, `assigned`, `driver_arrived`, `in_progress`, `completed`, `cancelled_by_passenger`, `cancelled_by_driver`, `cancelled_by_admin`, `expired`, and `no_driver_found`. Render unknown future statuses safely. Who can move each status, and which statuses allow SOS or trip share, is in [docs/transport/hail-lifecycle.md](docs/transport/hail-lifecycle.md). `driver_arrived` is the curb state. It is not `assigned` or `in_progress`.
 
 ### 5.4 Ride history and detail
 
@@ -330,9 +330,9 @@ The `driver` is `null` until assigned; final fare and lifecycle timestamps may b
 | POST | `/rides/{rideId}/cancel` | Requires `Idempotency-Key`, body `{"reason":"Passenger changed plans"}` |
 | POST | `/rides/{rideId}/rating` | After completion; body `{"score":5,"comment":"Great ride"}` |
 
-Ride list response shape: `{"rides":[...],"total":12,"limit":50,"offset":0}`. Pagination defaults to 50, max 200. `from` and `to` must be RFC3339 and `to` must be later than `from`. Driver location is available to ride participants only while active; points older than two minutes return 204. A nonparticipant receives 404. Poll while active at a reasonable interval; respect app background restrictions.
+Ride list response shape: `{"rides":[...],"total":12,"limit":50,"offset":0}`. Pagination defaults to 50, max 200. `from` and `to` must be RFC3339 and `to` must be later than `from`. `GET /rides/{rideId}/driver-location` is for participants while the ride is `assigned`, `driver_arrived`, or `in_progress`. Points older than two minutes return 204. A nonparticipant receives 404. Poll while active at a reasonable interval; respect app background restrictions.
 
-Cancellation is state-dependent; `409` means the ride cannot be cancelled in its current state. Rating is one score from 1 to 5, with optional comment; only a participant can rate once after completion.
+A passenger can cancel any hail that is not `in_progress` and not already closed. A driver can cancel only `offered`, `assigned`, or `driver_arrived`. Neither app role can cancel `in_progress`. Closed statuses return `409` `Ride is already closed`. Rating is one score from 1 to 5, with optional comment; only a participant can rate once after completion.
 
 ### 5.5 Scheduled rides
 
@@ -386,7 +386,7 @@ Attachments accept JPEG, PNG, or PDF up to 5 MiB, maximum 10 per ticket. Interna
 
 ### 7.2 Emergency contacts, SOS, incident reports, and trip sharing
 
-These routes require bearer authentication. SOS requires a real ride association and is intended for in-trip use.
+These routes require bearer authentication. Hail SOS and trip share succeed only while that ride is `assigned` or `in_progress`. `driver_arrived`, `searching`, `offered`, and every `cancelled_by_*` status return `409`. The same location rules and the public share response are in [docs/transport/hail-lifecycle.md](docs/transport/hail-lifecycle.md).
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -401,7 +401,15 @@ These routes require bearer authentication. SOS requires a real ride association
 | POST / DELETE | `/rides/{rideId}/share` | Create/revoke a ride share link |
 | GET | `/share/{token}` | Public limited ride share view; token is sensitive |
 
-The `emergency-contacts`, `incidents`, SOS and ride-share request fields are represented in the generated OpenAPI contract. Inspect those schemas before implementation rather than guessing field names. Never put an access token or refresh token into a share URL.
+SOS and location pings use the same coordinate object. `accuracy` is meters.
+
+```json
+{"lat": -6.7667, "lng": 39.2451, "accuracy": 15, "silent": false}
+```
+
+`POST /sos/{id}/location` adds `"speed": 0` and allows 30 pings per minute (`429`, `Retry-After: 2`). `POST /sos/{id}/safe` within one minute of creation resolves the alert as `false_alarm`. A later safe report leaves it open for staff. Owner actions other than `location` and `safe` return `404`. Repeating share creates another 12-hour token; do not log the token or put an access token in the URL.
+
+The `emergency-contacts`, `incidents`, SOS and ride-share request fields are represented in the generated OpenAPI contract. Inspect those schemas before implementation rather than guessing field names.
 
 ## 8. Promotions and referrals
 
