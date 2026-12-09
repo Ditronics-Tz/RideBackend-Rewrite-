@@ -165,8 +165,8 @@ func (s *Store) TriggerSOS(user, ride, baseURL string, in SOSInput) (*models.SOS
 		if err != nil {
 			return err
 		}
-		if r.Status != "assigned" && r.Status != "in_progress" {
-			return OpError(409, "SOS requires an assigned or in-progress ride")
+		if r.Status != "assigned" && r.Status != "driver_arrived" && r.Status != "in_progress" {
+			return OpError(409, "SOS requires an assigned, arrived, or in-progress ride")
 		}
 		role := "passenger"
 		if r.DriverID == user {

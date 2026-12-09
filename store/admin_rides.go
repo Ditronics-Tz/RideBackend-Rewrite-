@@ -67,6 +67,9 @@ func (s *Store) AdminCancelRide(rideID string, actor *models.StaffUser, reason s
 	}
 	now := s.now()
 	return s.Transaction(func(tx *Store) error {
+		if err := lockTransportCursor(tx.db); err != nil {
+			return err
+		}
 		var ride models.Ride
 		if err := tx.db.Clauses(clause.Locking{Strength: "UPDATE"}).First(&ride, "id = ?", rideID).Error; err != nil {
 			return OpError(404, "Ride not found")
@@ -105,6 +108,9 @@ func (s *Store) AdminReassignRide(rideID, driverID string, actor *models.StaffUs
 	}
 	now := s.now()
 	return s.Transaction(func(tx *Store) error {
+		if err := lockTransportCursor(tx.db); err != nil {
+			return err
+		}
 		var ride models.Ride
 		if err := tx.db.Clauses(clause.Locking{Strength: "UPDATE"}).First(&ride, "id = ?", rideID).Error; err != nil {
 			return OpError(404, "Ride not found")

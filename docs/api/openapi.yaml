@@ -2460,6 +2460,19 @@
           },
           "name": {
             "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "plate_number": {
+            "type": "string"
+          },
+          "rating": {
+            "format": "double",
+            "type": "number"
+          },
+          "vehicle_type": {
+            "type": "string"
           }
         },
         "required": [
@@ -2603,6 +2616,10 @@
           },
           "pickup": {
             "$ref": "#/components/schemas/RidePoint"
+          },
+          "pickup_distance_meters": {
+            "format": "int64",
+            "type": "integer"
           },
           "receipt": {
             "allOf": [
