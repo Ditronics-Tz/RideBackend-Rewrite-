@@ -537,6 +537,12 @@ func (s *Store) TransitionRide(ctx context.Context, driverID, rideID, key, actio
 			ride.Fare = finalFare
 			scoped := *s
 			scoped.db = tx
+			// Receipts, first-ride eligibility and referral qualification follow the
+			// completed ride, including when the passenger never records a cash payment.
+			// Lock the passenger before the driver wallet so payment settlement cannot deadlock.
+			if err := scoped.OnRideCompleted(ride.ID, ride.PassengerID, ride.Fare); err != nil {
+				return err
+			}
 			assessed, err := scoped.rideCommission(&ride)
 			if err != nil {
 				return err

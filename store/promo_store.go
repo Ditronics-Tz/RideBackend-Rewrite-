@@ -226,7 +226,37 @@ func (s *Store) SetPromoStatus(id, status string) (*models.PromoCode, error) {
 	return p, err
 }
 
-func evaluatePromo(tx *gorm.DB, userID, code string, fare int64, now time.Time) (int64, *models.PromoCode, error) {
+// earlierCompletion reports whether this passenger already finished a ride before
+// currentRideID. A preview (empty id) treats any recorded completion as used.
+// Charging a ride ignores only that ride's own receipt, so the first completed
+// ride can still be paid with a first-ride promo and a later ride cannot.
+func earlierCompletion(tx *gorm.DB, userID, currentRideID string) (bool, error) {
+	q := tx.Model(&models.RideCompletionReceipt{}).Where("passenger_id = ?", userID)
+	if currentRideID == "" {
+		var n int64
+		if err := q.Count(&n).Error; err != nil {
+			return false, err
+		}
+		return n > 0, nil
+	}
+	var current models.RideCompletionReceipt
+	err := tx.Where("ride_id = ?", currentRideID).First(&current).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		var n int64
+		if err := q.Count(&n).Error; err != nil {
+			return false, err
+		}
+		return n > 0, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var n int64
+	err = q.Where("ride_id <> ? AND (created_at < ? OR (created_at = ? AND ride_id < ?))", current.RideID, current.CreatedAt, current.CreatedAt, current.RideID).Count(&n).Error
+	return n > 0, err
+}
+
+func evaluatePromo(tx *gorm.DB, userID, code string, fare int64, now time.Time, currentRideID string) (int64, *models.PromoCode, error) {
 	var p models.PromoCode
 	err := tx.Where("code = ?", strings.ToUpper(strings.TrimSpace(code))).First(&p).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -271,10 +301,11 @@ func evaluatePromo(tx *gorm.DB, userID, code string, fare int64, now time.Time) 
 		return 0, nil, promoInvalid("fare", "minimum fare not reached")
 	}
 	if p.FirstRideOnly {
-		if err := tx.Model(&models.RideCompletionReceipt{}).Where("passenger_id = ?", userID).Count(&count).Error; err != nil {
+		taken, err := earlierCompletion(tx, userID, currentRideID)
+		if err != nil {
 			return 0, nil, err
 		}
-		if count > 0 {
+		if taken {
 			return 0, nil, promoInvalid("code", "code is only valid for the first completed ride")
 		}
 	}
@@ -305,7 +336,7 @@ func evaluatePromo(tx *gorm.DB, userID, code string, fare int64, now time.Time) 
 	return discount, &p, nil
 }
 func (s *Store) EvaluatePromo(userID, code string, fare int64, now time.Time) (int64, *models.PromoCode, error) {
-	return evaluatePromo(s.db, userID, code, fare, now)
+	return evaluatePromo(s.db, userID, code, fare, now, "")
 }
 
 // Reserve counts against both limits. Caller must provide a stable UUID ride ID.
@@ -345,7 +376,7 @@ func (s *Store) ReservePromo(userID, code string, fare int64, rideID string) (*m
 			}
 			return err
 		}
-		discount, _, err := evaluatePromo(sc.db, userID, code, fare, sc.now())
+		discount, _, err := evaluatePromo(sc.db, userID, code, fare, sc.now(), rideID)
 		if err != nil {
 			return err
 		}

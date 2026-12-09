@@ -410,6 +410,14 @@ func (s *Store) SharedAction(actor, role, tripID, key, action, secret string, in
 			if t.Status != "in_progress" {
 				return "", nil, TransportError(409, "TRIP_NOT_STARTED", "Start the trip before completing it")
 			}
+			for _, seat := range v.Manifest {
+				if seat.Status != "confirmed" {
+					continue
+				}
+				if err := w.OnRideCompleted(seat.ID, seat.PassengerID, t.Price); err != nil {
+					return "", nil, err
+				}
+			}
 			if err := w.assessTransport("shared", t.ID, actor, t.Price*int64(v.Confirmed), t.Fee, v.Confirmed, t.FeeVersion); err != nil {
 				return "", nil, err
 			}
