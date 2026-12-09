@@ -36,8 +36,21 @@ func (rc *RideController) RideResponse(c *fiber.Ctx, ride *models.Ride) (*models
 	if passenger == nil {
 		return nil, store.OpError(503, "Ride participant is unavailable")
 	}
+	passengerParty := models.RideParty{ID: passenger.ID, Name: passenger.Name}
+	var passengerProfile models.PassengerProfile
+	if err := rc.Store.DB().First(&passengerProfile, "user_id = ?", passenger.ID).Error; err == nil {
+		passengerParty.Rating = passengerProfile.AverageRating
+	}
+	activeAssigned := ride.Status == "assigned" || ride.Status == "driver_arrived" || ride.Status == "in_progress"
+	if activeAssigned {
+		phone := passenger.Phone
+		if phone == "" {
+			phone = passengerProfile.Phone
+		}
+		passengerParty.Phone = phone
+	}
 	response := &models.RideResponse{
-		ID: ride.ID, Status: ride.Status, Passenger: models.RideParty{ID: passenger.ID, Name: passenger.Name},
+		ID: ride.ID, Status: ride.Status, Passenger: passengerParty,
 		Pickup:      models.RidePoint{Lat: ride.PickupLat, Lng: ride.PickupLng, Address: ride.Pickup},
 		Dropoff:     models.RidePoint{Lat: ride.DropoffLat, Lng: ride.DropoffLng, Address: ride.Dropoff},
 		VehicleType: ride.VehicleType, EstimatedFare: ride.EstimatedFare, CancelReason: ride.CancelReason, CreatedAt: ride.CreatedAt,
@@ -53,6 +66,8 @@ func (rc *RideController) RideResponse(c *fiber.Ctx, ride *models.Ride) (*models
 	}
 	if ride.CompletedAt != nil && ride.StartedAt != nil {
 		response.DurationSeconds = int64(ride.CompletedAt.Sub(*ride.StartedAt).Seconds())
+	} else if est, err := store.EstimatedRideDuration(rc.Cfg, ride.ExpectedDistance); err == nil {
+		response.DurationSeconds = int64(est.Seconds())
 	}
 	if ride.Status == "completed" {
 		commission, err := rc.Store.HailFee(ride)
@@ -74,7 +89,19 @@ func (rc *RideController) RideResponse(c *fiber.Ctx, ride *models.Ride) (*models
 	if ride.DriverID != models.UnassignedRideDriverID {
 		driver, _ := rc.Store.GetUserByID(ride.DriverID)
 		if driver != nil {
-			response.Driver = &models.RideParty{ID: driver.ID, Name: driver.Name}
+			driverParty := &models.RideParty{ID: driver.ID, Name: driver.Name}
+			var driverProfile models.DriverProfile
+			if err := rc.Store.DB().First(&driverProfile, "user_id = ?", driver.ID).Error; err == nil {
+				driverParty.VehicleType = driverProfile.VehicleType
+				driverParty.Rating = driverProfile.AverageRating
+				if activeAssigned || ride.Status == "completed" {
+					driverParty.PlateNumber = driverProfile.PlateNumber
+				}
+			}
+			if activeAssigned {
+				driverParty.Phone = driver.Phone
+			}
+			response.Driver = driverParty
 		}
 	}
 	events, err := rc.Store.RideEvents(c.UserContext(), ride.ID)
@@ -180,11 +207,16 @@ func (rc *RideController) Offers(c *fiber.Ctx) error {
 	if err != nil {
 		return operationError(c, err)
 	}
+	var driverLoc models.DriverLocation
+	hasLoc := rc.Store.DB().First(&driverLoc, "driver_id = ?", uid).Error == nil
 	result := make([]models.RideResponse, 0, len(rides))
 	for i := range rides {
 		response, err := rc.RideResponse(c, &rides[i])
 		if err != nil {
 			return operationError(c, err)
+		}
+		if hasLoc {
+			response.PickupDistanceMeters = int64(math.Round(store.RideDistanceMeters(driverLoc.Lat, driverLoc.Lng, rides[i].PickupLat, rides[i].PickupLng)))
 		}
 		result = append(result, *response)
 	}

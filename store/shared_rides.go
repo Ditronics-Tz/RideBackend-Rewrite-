@@ -598,8 +598,8 @@ func (s *Store) StaffCancelShared(actor *models.StaffUser, id, reason string) er
 		if err != nil {
 			return err
 		}
-		if v.Status != "waiting" {
-			return OpError(409, "Only a waiting shared trip can be cancelled")
+		if v.Status != "waiting" && v.Status != "in_progress" {
+			return OpError(409, "Only an active shared trip can be cancelled")
 		}
 		trip.Status = "cancelled"
 		if err := w.appendTransportEvent(&trip, actor.ID, "shared_trip.cancelled", reason); err != nil {
@@ -615,6 +615,9 @@ func (s *Store) StaffCancelShared(actor *models.StaffUser, id, reason string) er
 			if err := w.queueAppNotification(w.db.Statement.Context, seat.PassengerID, "ride", "Shared trip cancelled", "Rida cancelled the shared trip and released your seat.", map[string]string{"shared_trip_id": id, "status": "cancelled"}); err != nil {
 				return err
 			}
+		}
+		if err := w.queueAppNotification(w.db.Statement.Context, trip.DriverID, "ride", "Shared trip cancelled", "Rida support cancelled this shared trip.", map[string]string{"shared_trip_id": id, "status": "cancelled"}); err != nil {
+			return err
 		}
 		return w.CreateAuditLog(actor.ID, "shared_trip_cancelled", "shared_trip", id, "", map[string]string{"reason": reason})
 	})

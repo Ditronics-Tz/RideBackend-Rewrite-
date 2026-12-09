@@ -316,6 +316,58 @@ func TestFraudDedupeSuppressionDryRunPermissionsAndMitigations(t *testing.T) {
 	}
 }
 
+func TestLocationMismatchAllowsStopsOnACompletedRoute(t *testing.T) {
+	s, _, err := testutil.SetupTestStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Add(time.Minute)
+	s.Clock = func() time.Time { return now }
+	driver, err := s.CreateUser("Stopped driver", uuid.NewString()+"@test.invalid", "", models.RoleDriver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	passenger, err := s.CreateUser("Passenger", uuid.NewString()+"@test.invalid", "", models.RolePassenger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ride := models.Ride{ID: uuid.NewString(), DriverID: driver.ID, PassengerID: passenger.ID, Status: "completed", ExpectedDistance: 5000, CreatedAt: now}
+	if err := s.DB().Create(&ride).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Twelve identical samples, then two ~1.1 km steps. The stop would previously
+	// cross max_repeated_points even though the driven distance covers the trip.
+	for i := 0; i < 12; i++ {
+		point := models.RideLocationPoint{ID: uuid.NewString(), RideID: ride.ID, UserID: driver.ID, Lat: -6.8, Lng: 39.2, Accuracy: 5, At: now.Add(time.Duration(i) * 2 * time.Second)}
+		if err := s.DB().Create(&point).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, lat := range []float64{-6.79, -6.78} {
+		point := models.RideLocationPoint{ID: uuid.NewString(), RideID: ride.ID, UserID: driver.ID, Lat: lat, Lng: 39.2, Accuracy: 5, At: now.Add(time.Duration(2+i) * time.Minute)}
+		if err := s.DB().Create(&point).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.EvaluateFraud(context.Background(), models.FraudEvent{UserID: driver.ID, Type: "ride_completed"}); err != nil {
+		t.Fatal(err)
+	}
+	var flags int64
+	if err := s.DB().Model(&models.FraudFlag{}).Where("user_id = ? AND rule_key = ?", driver.ID, "location_mismatch").Count(&flags).Error; err != nil {
+		t.Fatal(err)
+	}
+	if flags != 0 {
+		t.Fatalf("traffic stop held the driver: flags=%d", flags)
+	}
+	held, err := s.HasFraudMitigation(driver.ID, "payout_hold")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held {
+		t.Fatal("payout hold was applied for a completed route with a stop")
+	}
+}
+
 func TestFraudMissingDataAndHaversine(t *testing.T) {
 	s, _, err := testutil.SetupTestStore()
 	if err != nil {

@@ -529,12 +529,13 @@ func (s *Store) ExpireDriverDocuments(now time.Time, driverID string) error {
 }
 
 func (s *Store) SetDriverOnline(id string, online bool) error {
+	now := s.now()
 	if online {
 		if err := s.CheckDispatchEligibility("", id); err != nil {
 			return err
 		}
 	}
-	if err := s.ExpireDriverDocuments(time.Now().UTC(), id); err != nil {
+	if err := s.ExpireDriverDocuments(now.UTC(), id); err != nil {
 		return err
 	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
@@ -554,7 +555,7 @@ func (s *Store) SetDriverOnline(id string, online bool) error {
 			if err != nil {
 				return err
 			}
-			if err := completeDocuments(p, docs, time.Now(), true); err != nil {
+			if err := completeDocuments(p, docs, now, true); err != nil {
 				return err
 			}
 			var active int64
@@ -563,6 +564,13 @@ func (s *Store) SetDriverOnline(id string, online bool) error {
 			}
 			if active > 0 {
 				return conflict("driver cannot go online while a ride is active")
+			}
+			scoped := *s
+			scoped.db = tx
+			if busy, err := scoped.activeSharedDriver(id, now.Unix()); err != nil {
+				return err
+			} else if busy {
+				return conflict("driver cannot go online while a shared trip is active")
 			}
 		}
 		return tx.Model(p).Update("is_online", online).Error

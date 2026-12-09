@@ -450,7 +450,7 @@ func (s *Store) CancelRide(ctx context.Context, actorID, rideID, key, reason str
 		status := ""
 		if user.Role == models.RolePassenger && ride.PassengerID == actorID && ride.Status != "in_progress" {
 			status = "cancelled_by_passenger"
-		} else if user.Role == models.RoleDriver && ride.DriverID == actorID && (ride.Status == "offered" || ride.Status == "assigned" || ride.Status == "driver_arrived") {
+		} else if user.Role == models.RoleDriver && ride.DriverID == actorID && (ride.Status == "assigned" || ride.Status == "driver_arrived") {
 			status = "cancelled_by_driver"
 		}
 		if status == "" {
@@ -582,9 +582,6 @@ func (s *Store) SetDriverLocation(ctx context.Context, driverID, key string, lat
 	hash, _ := rideRequestHash(map[string]float64{"lat": lat, "lng": lng, "accuracy": accuracy})
 	now := s.now()
 	return rideOperationError(s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := lockTransportCursor(tx); err != nil {
-			return err
-		}
 		user, err := lockRideActor(tx, driverID)
 		if err != nil {
 			return err

@@ -253,7 +253,6 @@ func (r builtinRule) Evaluate(ctx context.Context, event models.FraudEvent) ([]F
 			}
 			distance := 0.0
 			impossible := false
-			repeats := 0
 			for i := 1; i < len(points); i++ {
 				d := Haversine(points[i-1].Lat, points[i-1].Lng, points[i].Lat, points[i].Lng)
 				distance += d
@@ -261,11 +260,10 @@ func (r builtinRule) Evaluate(ctx context.Context, event models.FraudEvent) ([]F
 				if seconds > 0 && d/seconds > p["max_speed_mps"] {
 					impossible = true
 				}
-				if d < 1 {
-					repeats++
-				}
 			}
-			if distance < ride.ExpectedDistance*p["min_distance_percent"]/100 || impossible || (len(route) > 1 && offRoute*2 > len(points)) || repeats >= int(p["max_repeated_points"]) {
+			// Stationary samples are normal at pickup and in traffic. A trip that
+			// never moves is already rejected by the expected-distance check.
+			if distance < ride.ExpectedDistance*p["min_distance_percent"]/100 || impossible || (len(route) > 1 && offRoute*2 > len(points)) {
 				badRides = append(badRides, ride.ID)
 			}
 		}

@@ -17,8 +17,12 @@ type CreateRideInput struct {
 }
 
 type RideParty struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Phone       string  `json:"phone,omitempty"`
+	VehicleType string  `json:"vehicle_type,omitempty"`
+	PlateNumber string  `json:"plate_number,omitempty"`
+	Rating      float64 `json:"rating,omitempty"`
 }
 
 type RideEventResponse struct {
@@ -33,9 +37,10 @@ type RideResponse struct {
 	Receipt         *TransportAssessment `json:"receipt,omitempty"`
 	CommissionTZS   *int64               `json:"commission_tzs,omitempty"`
 	NetTZS          *int64               `json:"driver_earnings_tzs,omitempty"`
-	OfferSeconds    int                  `json:"expires_in,omitempty"`
-	DistanceMeters  int64                `json:"distance_meters"`
-	DurationSeconds int64                `json:"duration_seconds,omitempty"`
+	OfferSeconds         int                  `json:"expires_in,omitempty"`
+	PickupDistanceMeters int64                `json:"pickup_distance_meters,omitempty"`
+	DistanceMeters       int64                `json:"distance_meters"`
+	DurationSeconds      int64                `json:"duration_seconds,omitempty"`
 	ID              string               `json:"id"`
 	Status          string               `json:"status"`
 	Passenger       RideParty            `json:"passenger"`
